@@ -1,0 +1,536 @@
+diff --git a/clang/lib/Basic/CMakeLists.txt b/clang/lib/Basic/CMakeLists.txt
+index 350c77696..7715f7ce8 100644
+--- a/clang/lib/Basic/CMakeLists.txt
++++ b/clang/lib/Basic/CMakeLists.txt
+@@ -104,6 +104,7 @@ add_clang_library(clangBasic
+   Targets/DirectX.cpp
+   Targets/Hexagon.cpp
+   Targets/Lanai.cpp
++  Targets/Pisces.cpp
+   Targets/LoongArch.cpp
+   Targets/M68k.cpp
+   Targets/MSP430.cpp
+diff --git a/clang/lib/Basic/Targets.cpp b/clang/lib/Basic/Targets.cpp
+index ed88ae717..0eb87c375 100644
+--- a/clang/lib/Basic/Targets.cpp
++++ b/clang/lib/Basic/Targets.cpp
+@@ -23,6 +23,7 @@
+ #include "Targets/DirectX.h"
+ #include "Targets/Hexagon.h"
+ #include "Targets/Lanai.h"
++#include "Targets/Pisces.h"
+ #include "Targets/LoongArch.h"
+ #include "Targets/M68k.h"
+ #include "Targets/MSP430.h"
+@@ -132,6 +133,9 @@ std::unique_ptr<TargetInfo> AllocateTarget(const llvm::Triple &Triple,
+       return std::make_unique<H2TargetInfo<HexagonTargetInfo>>(Triple, Opts);
+     return std::make_unique<HexagonTargetInfo>(Triple, Opts);
+ 
++  case llvm::Triple::pisces:
++    return std::make_unique<PiscesTargetInfo>(Triple, Opts);
++
+   case llvm::Triple::lanai:
+     return std::make_unique<LanaiTargetInfo>(Triple, Opts);
+ 
+diff --git a/clang/lib/CodeGen/CMakeLists.txt b/clang/lib/CodeGen/CMakeLists.txt
+index 75b2f5826..788c4ffc4 100644
+--- a/clang/lib/CodeGen/CMakeLists.txt
++++ b/clang/lib/CodeGen/CMakeLists.txt
+@@ -143,6 +143,7 @@ add_clang_library(clangCodeGen
+   Targets/DirectX.cpp
+   Targets/Hexagon.cpp
+   Targets/Lanai.cpp
++  Targets/Pisces.cpp
+   Targets/LoongArch.cpp
+   Targets/M68k.cpp
+   Targets/MSP430.cpp
+diff --git a/clang/lib/CodeGen/CodeGenModule.cpp b/clang/lib/CodeGen/CodeGenModule.cpp
+index 41049d851..12a5e7ba3 100644
+--- a/clang/lib/CodeGen/CodeGenModule.cpp
++++ b/clang/lib/CodeGen/CodeGenModule.cpp
+@@ -286,6 +286,8 @@ createTargetCodeGenInfo(CodeGenModule &CGM) {
+   }
+   case llvm::Triple::hexagon:
+     return createHexagonTargetCodeGenInfo(CGM);
++  case llvm::Triple::pisces:
++    return createPiscesTargetCodeGenInfo(CGM);
+   case llvm::Triple::lanai:
+     return createLanaiTargetCodeGenInfo(CGM);
+   case llvm::Triple::r600:
+diff --git a/clang/lib/CodeGen/TargetInfo.h b/clang/lib/CodeGen/TargetInfo.h
+index 9405cf012..6b96f740d 100644
+--- a/clang/lib/CodeGen/TargetInfo.h
++++ b/clang/lib/CodeGen/TargetInfo.h
+@@ -519,6 +519,9 @@ createHexagonTargetCodeGenInfo(CodeGenModule &CGM);
+ std::unique_ptr<TargetCodeGenInfo>
+ createLanaiTargetCodeGenInfo(CodeGenModule &CGM);
+ 
++std::unique_ptr<TargetCodeGenInfo>
++createPiscesTargetCodeGenInfo(CodeGenModule &CGM);
++
+ std::unique_ptr<TargetCodeGenInfo>
+ createLoongArchTargetCodeGenInfo(CodeGenModule &CGM, unsigned GRLen,
+                                  unsigned FLen);
+diff --git a/clang/lib/Driver/ToolChains/CommonArgs.cpp b/clang/lib/Driver/ToolChains/CommonArgs.cpp
+index 2267d74ee..586fb8c32 100644
+--- a/clang/lib/Driver/ToolChains/CommonArgs.cpp
++++ b/clang/lib/Driver/ToolChains/CommonArgs.cpp
+@@ -105,6 +105,7 @@ static bool useFramePointerForTargetByDefault(const llvm::opt::ArgList &Args,
+   case llvm::Triple::mips64el:
+   case llvm::Triple::mips:
+   case llvm::Triple::mipsel:
++  case llvm::Triple::pisces:
+     return !clang::driver::tools::areOptimizationsEnabled(Args);
+   default:
+     break;
+diff --git a/lld/ELF/CMakeLists.txt b/lld/ELF/CMakeLists.txt
+index e22897c27..6264e94c5 100644
+--- a/lld/ELF/CMakeLists.txt
++++ b/lld/ELF/CMakeLists.txt
+@@ -29,6 +29,7 @@ add_lld_library(lldELF
+   Arch/Mips.cpp
+   Arch/MipsArchTree.cpp
+   Arch/MSP430.cpp
++  Arch/Pisces.cpp
+   Arch/PPC.cpp
+   Arch/PPC64.cpp
+   Arch/RISCV.cpp
+diff --git a/lld/ELF/Driver.cpp b/lld/ELF/Driver.cpp
+index 7ec7dfcae..99bddf296 100644
+--- a/lld/ELF/Driver.cpp
++++ b/lld/ELF/Driver.cpp
+@@ -174,6 +174,7 @@ static std::tuple<ELFKind, uint16_t, uint8_t> parseEmulation(Ctx &ctx,
+           .Case("elf_iamcu", {ELF32LEKind, EM_IAMCU})
+           .Case("elf64_sparc", {ELF64BEKind, EM_SPARCV9})
+           .Case("msp430elf", {ELF32LEKind, EM_MSP430})
++          .Case("elf64pisces", {ELF64LEKind, EM_PISCES})
+           .Case("elf64_amdgpu", {ELF64LEKind, EM_AMDGPU})
+           .Case("elf64loongarch", {ELF64LEKind, EM_LOONGARCH})
+           .Case("elf64_s390", {ELF64BEKind, EM_S390})
+diff --git a/lld/ELF/InputFiles.cpp b/lld/ELF/InputFiles.cpp
+index 2f544f0fe..9f79ee7d3 100644
+--- a/lld/ELF/InputFiles.cpp
++++ b/lld/ELF/InputFiles.cpp
+@@ -1766,6 +1766,8 @@ static uint16_t getBitcodeMachineKind(Ctx &ctx, StringRef path,
+     return EM_MIPS;
+   case Triple::msp430:
+     return EM_MSP430;
++  case Triple::pisces:
++    return EM_PISCES;
+   case Triple::ppc:
+   case Triple::ppcle:
+     return EM_PPC;
+diff --git a/lld/ELF/ScriptParser.cpp b/lld/ELF/ScriptParser.cpp
+index 5383f3eed..0be37df83 100644
+--- a/lld/ELF/ScriptParser.cpp
++++ b/lld/ELF/ScriptParser.cpp
+@@ -484,6 +484,7 @@ static std::pair<ELFKind, uint16_t> parseBfdName(StringRef s) {
+       .Case("elf64-littleriscv", {ELF64LEKind, EM_RISCV})
+       .Case("elf64-sparc", {ELF64BEKind, EM_SPARCV9})
+       .Case("elf32-msp430", {ELF32LEKind, EM_MSP430})
++      .Case("elf64-pisces", {ELF64LEKind, EM_PISCES})
+       .Case("elf32-loongarch", {ELF32LEKind, EM_LOONGARCH})
+       .Case("elf64-loongarch", {ELF64LEKind, EM_LOONGARCH})
+       .Case("elf64-s390", {ELF64BEKind, EM_S390})
+diff --git a/lld/ELF/Target.cpp b/lld/ELF/Target.cpp
+index 89e4dbeed..65100e24d 100644
+--- a/lld/ELF/Target.cpp
++++ b/lld/ELF/Target.cpp
+@@ -71,6 +71,8 @@ void elf::setTarget(Ctx &ctx) {
+     return setMipsTargetInfo(ctx);
+   case EM_MSP430:
+     return setMSP430TargetInfo(ctx);
++  case EM_PISCES:
++    return setPiscesTargetInfo(ctx);
+   case EM_PPC:
+     return setPPCTargetInfo(ctx);
+   case EM_PPC64:
+diff --git a/lld/ELF/Target.h b/lld/ELF/Target.h
+index 199f76e3f..21d8b2d9e 100644
+--- a/lld/ELF/Target.h
++++ b/lld/ELF/Target.h
+@@ -211,6 +211,7 @@ void setAVRTargetInfo(Ctx &);
+ void setHexagonTargetInfo(Ctx &);
+ void setLoongArchTargetInfo(Ctx &);
+ void setMSP430TargetInfo(Ctx &);
++void setPiscesTargetInfo(Ctx &);
+ void setMipsTargetInfo(Ctx &);
+ void setPPC64TargetInfo(Ctx &);
+ void setPPCTargetInfo(Ctx &);
+diff --git a/lld/ELF/Thunks.cpp b/lld/ELF/Thunks.cpp
+index 1f161685f..c7ba7c471 100644
+--- a/lld/ELF/Thunks.cpp
++++ b/lld/ELF/Thunks.cpp
+@@ -431,6 +431,19 @@ public:
+   void addSymbols(ThunkSection &isec) override;
+ };
+ 
++// Pisces: a branch or a call that has to go further than 2 MiB. r31 is free for
++// this, because it neither carries an argument nor survives a call.
++class PiscesThunk final : public Thunk {
++public:
++  PiscesThunk(Ctx &ctx, Symbol &dest, int64_t addend)
++      : Thunk(ctx, dest, addend) {
++    alignment = 4;
++  }
++  uint32_t size() override { return 8; }
++  void writeTo(uint8_t *buf) override;
++  void addSymbols(ThunkSection &isec) override;
++};
++
+ // MIPS LA25 thunk
+ class MipsThunk final : public Thunk {
+ public:
+@@ -1568,6 +1581,18 @@ void HexagonThunk::addSymbols(ThunkSection &isec) {
+       STT_FUNC, 0, isec);
+ }
+ 
++void PiscesThunk::writeTo(uint8_t *buf) {
++  uint64_t s = destination.getVA(ctx, addend);
++  write32(ctx, buf, 0xe1f00000); // lih r31, hi(s)
++  ctx.target->relocateNoSym(buf, R_PISCES_HI20, s);
++  write32(ctx, buf + 4, 0xf807c000); // jr lo(s)(r31)
++  ctx.target->relocateNoSym(buf + 4, R_PISCES_LO12, s);
++}
++
++void PiscesThunk::addSymbols(ThunkSection &isec) {
++  addSymbol(saver().save("__far_" + destination.getName()), STT_FUNC, 0, isec);
++}
++
+ Thunk::Thunk(Ctx &ctx, Symbol &d, int64_t a)
+     : ctx(ctx), destination(d), addend(a), offset(0) {
+   destination.thunkAccessed = true;
+@@ -1830,9 +1855,15 @@ std::unique_ptr<Thunk> elf::addThunk(Ctx &ctx, const InputSection &isec,
+     return addThunkPPC64(ctx, rel.type, s, a);
+   case EM_HEXAGON:
+     return addThunkHexagon(ctx, isec, rel, s);
++  case EM_PISCES:
++    // Only a call may lose r31. A jump may be the way into an interrupt handler.
++    if (read32(ctx, isec.content().data() + rel.offset) >> 26 != 0x3d)
++      Err(ctx) << isec.getObjMsg(rel.offset) << ": jump or branch to " << &s
++               << " is out of range (2 MiB), and only calls get a thunk";
++    return std::make_unique<PiscesThunk>(ctx, s, a);
+   default:
+-    llvm_unreachable(
+-        "add Thunk only supported for ARM, AVR, Hexagon, Mips and PowerPC");
++    llvm_unreachable("add Thunk only supported for ARM, AVR, Hexagon, Mips, "
++                     "Pisces and PowerPC");
+   }
+ }
+ 
+diff --git a/llvm/include/llvm/BinaryFormat/ELF.h b/llvm/include/llvm/BinaryFormat/ELF.h
+index 72cded684..9d8c276cc 100644
+--- a/llvm/include/llvm/BinaryFormat/ELF.h
++++ b/llvm/include/llvm/BinaryFormat/ELF.h
+@@ -325,6 +325,7 @@ enum {
+   EM_VE = 251,            // NEC SX-Aurora VE
+   EM_CSKY = 252,          // C-SKY 32-bit processor
+   EM_LOONGARCH = 258,     // LoongArch
++  EM_PISCES = 0x5053,     // Pisces (unofficial number)
+ };
+ 
+ // Object file classes.
+@@ -707,6 +708,11 @@ enum {
+ #include "ELFRelocs/Lanai.def"
+ };
+ 
++// ELF Relocation types for Pisces.
++enum {
++#include "ELFRelocs/Pisces.def"
++};
++
+ // RISCV Specific e_flags
+ enum : unsigned {
+   EF_RISCV_RVC = 0x0001,
+diff --git a/llvm/include/llvm/IR/RuntimeLibcalls.td b/llvm/include/llvm/IR/RuntimeLibcalls.td
+index 37bad559f..4aab3159d 100644
+--- a/llvm/include/llvm/IR/RuntimeLibcalls.td
++++ b/llvm/include/llvm/IR/RuntimeLibcalls.td
+@@ -3579,6 +3579,7 @@ def isDefaultLibcallArch : RuntimeLibcallPredicate<[{
+   TT.isMIPS() || TT.isLoongArch() || TT.isVE() || TT.isBPF() ||
+   TT.getArch() == Triple::csky || TT.getArch() == Triple::arc ||
+   TT.getArch() == Triple::m68k ||  TT.getArch() == Triple::xtensa ||
++  TT.getArch() == Triple::pisces ||
+   (TT.isSystemZ() && !TT.isOSzOS())
+ }]>;
+ 
+diff --git a/llvm/include/llvm/Object/ELFObjectFile.h b/llvm/include/llvm/Object/ELFObjectFile.h
+index 7b6348095..bf5f12d4c 100644
+--- a/llvm/include/llvm/Object/ELFObjectFile.h
++++ b/llvm/include/llvm/Object/ELFObjectFile.h
+@@ -1360,6 +1360,8 @@ StringRef ELFObjectFile<ELFT>::getFileFormatName() const {
+       return "elf64-ve";
+     case ELF::EM_LOONGARCH:
+       return "elf64-loongarch";
++    case ELF::EM_PISCES:
++      return "elf64-pisces";
+     default:
+       return "elf64-unknown";
+     }
+@@ -1389,6 +1391,8 @@ template <class ELFT> Triple::ArchType ELFObjectFile<ELFT>::getArch() const {
+     return Triple::hexagon;
+   case ELF::EM_LANAI:
+     return Triple::lanai;
++  case ELF::EM_PISCES:
++    return Triple::pisces;
+   case ELF::EM_MIPS:
+     switch (EF.getHeader().e_ident[ELF::EI_CLASS]) {
+     case ELF::ELFCLASS32:
+diff --git a/llvm/include/llvm/TargetParser/Triple.h b/llvm/include/llvm/TargetParser/Triple.h
+index 2fb28cfda..5afc4bb59 100644
+--- a/llvm/include/llvm/TargetParser/Triple.h
++++ b/llvm/include/llvm/TargetParser/Triple.h
+@@ -109,6 +109,7 @@ public:
+     kalimba,        // Kalimba: generic kalimba
+     shave,          // SHAVE: Movidius vector VLIW processors
+     lanai,          // Lanai: Lanai 32-bit
++    pisces,         // Pisces: hobby 64-bit CPU (128-bit registers)
+     wasm32,         // WebAssembly with 32-bit pointers
+     wasm64,         // WebAssembly with 64-bit pointers
+     renderscript32, // 32-bit RenderScript
+diff --git a/llvm/lib/BinaryFormat/ELF.cpp b/llvm/lib/BinaryFormat/ELF.cpp
+index 4b430bc28..74b614fd8 100644
+--- a/llvm/lib/BinaryFormat/ELF.cpp
++++ b/llvm/lib/BinaryFormat/ELF.cpp
+@@ -193,6 +193,7 @@ uint16_t ELF::convertArchNameToEMachine(StringRef Arch) {
+       .Case("amdgpu", EM_AMDGPU)
+       .Case("riscv", EM_RISCV)
+       .Case("lanai", EM_LANAI)
++      .Case("pisces", EM_PISCES)
+       .Case("bpf", EM_BPF)
+       .Case("ve", EM_VE)
+       .Case("csky", EM_CSKY)
+@@ -620,6 +621,8 @@ StringRef ELF::convertEMachineToArchName(uint16_t EMachine) {
+     return "riscv";
+   case EM_LANAI:
+     return "lanai";
++  case EM_PISCES:
++    return "pisces";
+   case EM_BPF:
+     return "bpf";
+   case EM_VE:
+diff --git a/llvm/lib/Object/ELF.cpp b/llvm/lib/Object/ELF.cpp
+index f159fd82e..00a3ccce1 100644
+--- a/llvm/lib/Object/ELF.cpp
++++ b/llvm/lib/Object/ELF.cpp
+@@ -90,6 +90,13 @@ StringRef llvm::object::getELFRelocationTypeName(uint32_t Machine,
+       break;
+     }
+     break;
++  case ELF::EM_PISCES:
++    switch (Type) {
++#include "llvm/BinaryFormat/ELFRelocs/Pisces.def"
++    default:
++      break;
++    }
++    break;
+   case ELF::EM_LANAI:
+     switch (Type) {
+ #include "llvm/BinaryFormat/ELFRelocs/Lanai.def"
+diff --git a/llvm/lib/Object/RelocationResolver.cpp b/llvm/lib/Object/RelocationResolver.cpp
+index 284da566c..fffd4096a 100644
+--- a/llvm/lib/Object/RelocationResolver.cpp
++++ b/llvm/lib/Object/RelocationResolver.cpp
+@@ -393,6 +393,34 @@ static uint64_t resolveLanai(uint64_t Type, uint64_t Offset, uint64_t S,
+   llvm_unreachable("Invalid relocation type");
+ }
+ 
++static bool supportsPisces(uint64_t Type) {
++  switch (Type) {
++  case ELF::R_PISCES_32:
++  case ELF::R_PISCES_64:
++  case ELF::R_PISCES_PC32:
++  case ELF::R_PISCES_PC64:
++    return true;
++  default:
++    return false;
++  }
++}
++
++static uint64_t resolvePisces(uint64_t Type, uint64_t Offset, uint64_t S,
++                              uint64_t /*LocData*/, int64_t Addend) {
++  switch (Type) {
++  case ELF::R_PISCES_32:
++    return (S + Addend) & 0xFFFFFFFF;
++  case ELF::R_PISCES_64:
++    return S + Addend;
++  case ELF::R_PISCES_PC32:
++    return (S + Addend - Offset) & 0xFFFFFFFF;
++  case ELF::R_PISCES_PC64:
++    return S + Addend - Offset;
++  default:
++    llvm_unreachable("Invalid relocation type");
++  }
++}
++
+ static bool supportsMips32(uint64_t Type) {
+   switch (Type) {
+   case ELF::R_MIPS_32:
+@@ -819,6 +847,8 @@ getRelocationResolver(const ObjectFile &Obj) {
+       case Triple::aarch64:
+       case Triple::aarch64_be:
+         return {supportsAArch64, resolveAArch64};
++      case Triple::pisces:
++        return {supportsPisces, resolvePisces};
+       case Triple::bpfel:
+       case Triple::bpfeb:
+         return {supportsBPF, resolveBPF};
+diff --git a/llvm/lib/ObjectYAML/ELFYAML.cpp b/llvm/lib/ObjectYAML/ELFYAML.cpp
+index 0d742e34b..aa47d5143 100644
+--- a/llvm/lib/ObjectYAML/ELFYAML.cpp
++++ b/llvm/lib/ObjectYAML/ELFYAML.cpp
+@@ -354,6 +354,7 @@ void ScalarEnumerationTraits<ELFYAML::ELF_EM>::enumeration(
+   ECase(EM_AMDGPU);
+   ECase(EM_RISCV);
+   ECase(EM_LANAI);
++  ECase(EM_PISCES);
+   ECase(EM_BPF);
+   ECase(EM_VE);
+   ECase(EM_CSKY);
+@@ -890,6 +891,9 @@ void ScalarEnumerationTraits<ELFYAML::ELF_REL>::enumeration(
+   case ELF::EM_RISCV:
+ #include "llvm/BinaryFormat/ELFRelocs/RISCV.def"
+     break;
++  case ELF::EM_PISCES:
++#include "llvm/BinaryFormat/ELFRelocs/Pisces.def"
++    break;
+   case ELF::EM_LANAI:
+ #include "llvm/BinaryFormat/ELFRelocs/Lanai.def"
+     break;
+diff --git a/llvm/lib/TargetParser/TargetDataLayout.cpp b/llvm/lib/TargetParser/TargetDataLayout.cpp
+index a2125eeb8..cad8fe045 100644
+--- a/llvm/lib/TargetParser/TargetDataLayout.cpp
++++ b/llvm/lib/TargetParser/TargetDataLayout.cpp
+@@ -642,6 +642,8 @@ std::string Triple::computeDataLayout(StringRef ABIName) const {
+   case Triple::spirv32:
+   case Triple::spirv64:
+     return computeSPIRVDataLayout(*this);
++  case Triple::pisces:
++    return "e-m:e-p:64:64-i64:64-i128:128-n32:64-S128";
+   case Triple::lanai:
+     return computeLanaiDataLayout();
+   case Triple::wasm32:
+diff --git a/llvm/lib/TargetParser/Triple.cpp b/llvm/lib/TargetParser/Triple.cpp
+index 4cca24b52..787aff5a9 100644
+--- a/llvm/lib/TargetParser/Triple.cpp
++++ b/llvm/lib/TargetParser/Triple.cpp
+@@ -64,6 +64,8 @@ StringRef Triple::getArchTypeName(ArchType Kind) {
+     return "kalimba";
+   case lanai:
+     return "lanai";
++  case pisces:
++    return "pisces";
+   case loongarch32:
+     return "loongarch32";
+   case loongarch64:
+@@ -325,6 +327,8 @@ StringRef Triple::getArchTypePrefix(ArchType Kind) {
+     return "kalimba";
+   case lanai:
+     return "lanai";
++  case pisces:
++    return "pisces";
+   case shave:
+     return "shave";
+   case wasm32:
+@@ -715,6 +719,7 @@ Triple::ArchType Triple::getArchTypeForLLVMName(StringRef Name) {
+       .Case("spirv64", spirv64)
+       .Case("kalimba", kalimba)
+       .Case("lanai", lanai)
++      .Case("pisces", pisces)
+       .Case("shave", shave)
+       .Case("wasm32", wasm32)
+       .Case("wasm64", wasm64)
+@@ -865,6 +870,7 @@ Triple::ArchType Triple::parseArch(StringRef ArchName) {
+                  Triple::spirv64)
+           .StartsWith("kalimba", Triple::kalimba)
+           .Case("lanai", Triple::lanai)
++          .Case("pisces", Triple::pisces)
+           .Case("renderscript32", Triple::renderscript32)
+           .Case("renderscript64", Triple::renderscript64)
+           .Case("shave", Triple::shave)
+@@ -1211,6 +1217,7 @@ static Triple::ObjectFormatType getDefaultFormat(const Triple &T) {
+   case Triple::hsail:
+   case Triple::kalimba:
+   case Triple::lanai:
++  case Triple::pisces:
+   case Triple::loongarch32:
+   case Triple::loongarch64:
+   case Triple::m68k:
+@@ -2032,6 +2039,7 @@ unsigned Triple::getArchPointerBitWidth(llvm::Triple::ArchType Arch) {
+   case llvm::Triple::spirv64:
+   case llvm::Triple::tcele64:
+   case llvm::Triple::systemz:
++  case llvm::Triple::pisces:
+   case llvm::Triple::ve:
+   case llvm::Triple::wasm64:
+   case llvm::Triple::x86_64:
+@@ -2081,6 +2089,7 @@ Triple Triple::get32BitArchVariant() const {
+   case Triple::msp430:
+   case Triple::systemz:
+   case Triple::ve:
++  case Triple::pisces:
+     T.setArch(UnknownArch);
+     break;
+ 
+@@ -2227,6 +2236,7 @@ Triple Triple::get64BitArchVariant() const {
+   case Triple::spirv64:
+   case Triple::systemz:
+   case Triple::tcele64:
++  case Triple::pisces:
+   case Triple::ve:
+   case Triple::wasm64:
+   case Triple::x86_64:
+@@ -2343,6 +2353,7 @@ Triple Triple::getBigEndianArchVariant() const {
+   case Triple::ve:
+   case Triple::csky:
+   case Triple::xtensa:
++  case Triple::pisces:
+ 
+   // ARM is intentionally unsupported here, changing the architecture would
+   // drop any arch suffixes.
+@@ -2482,6 +2493,7 @@ bool Triple::isLittleEndian() const {
+   case Triple::tcele:
+   case Triple::tcele64:
+   case Triple::thumb:
++  case Triple::pisces:
+   case Triple::ve:
+   case Triple::wasm32:
+   case Triple::wasm64:
+@@ -2725,6 +2737,7 @@ ExceptionHandling Triple::getDefaultExceptionHandling() const {
+   case Triple::lanai:
+   case Triple::m68k:
+   case Triple::msp430:
++  case Triple::pisces:
+   case Triple::systemz:
+   case Triple::xcore:
+   case Triple::xtensa:
+diff --git a/llvm/lib/Transforms/InstCombine/InstCombineCompares.cpp b/llvm/lib/Transforms/InstCombine/InstCombineCompares.cpp
+index 7b6d380ac..dbb79745a 100644
+--- a/llvm/lib/Transforms/InstCombine/InstCombineCompares.cpp
++++ b/llvm/lib/Transforms/InstCombine/InstCombineCompares.cpp
+@@ -8518,6 +8518,13 @@ static Instruction *foldFCmpFpTrunc(FCmpInst &I, const Instruction &FPTrunc,
+   if (CValue->isNaN() || CValue->isInfinity())
+     return nullptr;
+ 
++  // The bounds below assume that the truncation can give a denormal.
++  if ((CValue->isZero() || CValue->isDenormal() ||
++       CValue->isSmallestNormalized()) &&
++      I.getFunction()->getDenormalMode(CValue->getSemantics()) !=
++          DenormalMode::getIEEE())
++    return nullptr;
++
+   auto ConvertFltSema = [](const APFloat &Src, const fltSemantics &Sema) {
+     bool LosesInfo;
+     APFloat Dest = Src;
+diff --git a/llvm/tools/llvm-readobj/ELFDumper.cpp b/llvm/tools/llvm-readobj/ELFDumper.cpp
+index 0169e7fb0..6e0d1a0c1 100644
+--- a/llvm/tools/llvm-readobj/ELFDumper.cpp
++++ b/llvm/tools/llvm-readobj/ELFDumper.cpp
+@@ -1326,6 +1326,7 @@ const EnumEntry<unsigned> ElfMachineType[] = {
+   ENUM_ENT(EM_AMDGPU,        "EM_AMDGPU"),
+   ENUM_ENT(EM_RISCV,         "RISC-V"),
+   ENUM_ENT(EM_LANAI,         "EM_LANAI"),
++  ENUM_ENT(EM_PISCES,        "Pisces"),
+   ENUM_ENT(EM_BPF,           "EM_BPF"),
+   ENUM_ENT(EM_VE,            "NEC SX-Aurora Vector Engine"),
+   ENUM_ENT(EM_LOONGARCH,     "LoongArch"),
