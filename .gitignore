@@ -3,3 +3,4 @@
 /test/build/
 __pycache__/
 /hello.*
+/dist/

@@ -17,5 +17,5 @@ fi
   -DLLVM_TARGETS_TO_BUILD= -DLLVM_EXPERIMENTAL_TARGETS_TO_BUILD=Pisces -DLLVM_DEFAULT_TARGET_TRIPLE=pisces-unknown-elf -DLLVM_PARALLEL_LINK_JOBS=4 \
   -DLLVM_INCLUDE_TESTS=OFF -DLLVM_INCLUDE_BENCHMARKS=OFF -DLLVM_INCLUDE_EXAMPLES=OFF $(command -v ld.lld > /dev/null && echo -DLLVM_USE_LINKER=lld) "$@"
 ninja -C llvm-project/build clang lld llc opt llvm-mc llvm-ar llvm-objcopy llvm-objdump llvm-readelf llvm-nm
-rm -rf runtime/build; ./cc.sh > /dev/null
+rm -rf runtime/build; ./cc.sh
 echo "OK: ./cc.sh hello examples/hello.c"

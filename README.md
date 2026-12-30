@@ -14,8 +14,20 @@ This repository holds only what we added. `build.sh` fetches the exact upstream 
 | `runtime/` | Startup code and a small C library, enough to run programs on the emulator and the RTL test bench |
 | `test/` | Random test programs, checked against the answers of your PC |
 | `cc.sh` | Compiles and links one program |
+| `release.sh` | Makes the archive for Releases |
 
 Base: LLVM 23 development, commit `3b63f045b9a994e275d8fd186f2de96939c38378` (2026-06-12).
+
+## Get the built compiler
+
+For x86-64 Linux with glibc 2.38 or later (Ubuntu 24.04 and WSL2 with it are fine), take the archive from
+[Releases](https://github.com/kinopochan/pisces-llvm/releases). It needs only Python 3. Nothing is installed; delete the directory to remove it.
+
+    tar xf pisces-llvm-*-linux-x86_64.tar.xz
+    cd pisces-llvm-*-linux-x86_64
+    ./cc.sh hello examples/hello.c
+
+`hello.mem` runs on the emulator of [pisces](https://github.com/kinopochan/pisces): `emu/build.sh`, then `emu/emu hello.mem`.
 
 ## Build and try
 
@@ -69,7 +81,9 @@ tests that cannot pass by design (such as those that need denormals).
 
 ## 日本語
 
-足した分だけを置いています。`build.sh` が LLVM の本家から決まった版を取ってきて、重ねて組みます。使い方は上のとおりです。
+組み済みのコンパイラが [Releases](https://github.com/kinopochan/pisces-llvm/releases) にあります (Ubuntu 24.04 くらい新しい Linux 用。WSL2 でも使えます)。広げて `./cc.sh hello examples/hello.c` とすれば、すぐ使えます。
+
+このリポジトリには、足した分だけを置いています。`build.sh` が LLVM の本家から決まった版を取ってきて、重ねて組みます。使い方は上のとおりです。
 
 - ふつうの `for` ループが、`-O2` で 16 バイトずつの命令になります。`if (s[i]) d[i] = s[i];` は 3 命令です
 - 番地がそろっていなくても、コンパイラが前後の行をつなぎ合わせます
